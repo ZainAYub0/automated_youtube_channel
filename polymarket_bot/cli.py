@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, time, timezone
 from typing import Sequence
 
 from .api import fetch_leaderboard, fetch_positions_bulk
@@ -40,6 +41,9 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p.add_argument("--min-position", type=float, default=500.0,
                    help="Ignore stakes worth less than $N at current mark "
                         "(default: 500).")
+    p.add_argument("--ends-by", type=str, default=None,
+                   help="Only include markets resolving on or before this date "
+                        "(YYYY-MM-DD, UTC end-of-day). Useful for near-term bets.")
     p.add_argument("--limit", type=int, default=25,
                    help="Maximum signals to display (default: 25).")
     p.add_argument("--json", action="store_true",
@@ -149,9 +153,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     positions = fetch_positions_bulk((t.wallet for t in traders),
                                      max_workers=args.workers)
 
+    ends_by = None
+    if args.ends_by:
+        try:
+            d = datetime.strptime(args.ends_by, "%Y-%m-%d").date()
+        except ValueError:
+            print(f"--ends-by must be YYYY-MM-DD, got {args.ends_by!r}", file=sys.stderr)
+            return 2
+        ends_by = datetime.combine(d, time(23, 59, 59), tzinfo=timezone.utc)
+
     signals = find_consensus(traders, positions,
                              min_traders=args.min_traders,
-                             min_position_usd=args.min_position)
+                             min_position_usd=args.min_position,
+                             ends_by=ends_by)
 
     if args.json:
         print(_to_json(signals, args.limit))

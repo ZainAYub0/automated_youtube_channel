@@ -104,7 +104,8 @@ def _is_open(position: dict) -> bool:
 def find_consensus(traders: list[Trader],
                    positions_by_wallet: dict[str, list[dict]],
                    min_traders: int = 3,
-                   min_position_usd: float = 500.0) -> list[Signal]:
+                   min_position_usd: float = 500.0,
+                   ends_by: datetime | None = None) -> list[Signal]:
     """Compute the ranked list of smart-money consensus signals.
 
     Args:
@@ -113,6 +114,8 @@ def find_consensus(traders: list[Trader],
       min_traders: minimum distinct smart-money holders for a side to qualify.
       min_position_usd: ignore tiny positions that may just be dust or test
         trades. Defaults to $500.
+      ends_by: if set, only include markets whose endDate is on or before
+        this date (UTC). Useful for filtering to near-term resolutions.
 
     Returns signals sorted highest-conviction first.
     """
@@ -141,6 +144,19 @@ def find_consensus(traders: list[Trader],
             outcome = p.get("outcome")
             if not cid or not outcome:
                 continue
+
+            if ends_by is not None:
+                end_raw = p.get("endDate")
+                if not end_raw:
+                    continue
+                try:
+                    end_dt = datetime.fromisoformat(str(end_raw).replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if end_dt.tzinfo is None:
+                    end_dt = end_dt.replace(tzinfo=timezone.utc)
+                if end_dt > ends_by:
+                    continue
 
             key = (cid, outcome)
             # Dedupe: one stake per wallet per side. Take the larger value if
